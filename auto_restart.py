@@ -1,18 +1,13 @@
 import json
-import os
 import socket
 import struct
 import time
-import urllib.request
 import uuid
 
 # ================= SETTINGS =================
 MC_HOST = "Steller.mcsh.gg"
 MC_PORT = 25565
 BOT_NAME = "NodeWatcher"
-USER_ID = "1429414056057634988"
-PANEL_URL = "https://www.mcserverhost.com/servers/b9bc3d67-d37e-45d0-b3a7-d2aa5cf27dd0"
-WEBHOOK_URL = os.environ.get("DISCORD_WEBHOOK", "")
 # ============================================
 
 
@@ -85,21 +80,6 @@ def extract_text(obj):
     if isinstance(obj, list):
         return "".join(extract_text(x) for x in obj)
     return ""
-
-
-def send_discord(message):
-    if not WEBHOOK_URL:
-        print("[WARN] DISCORD_WEBHOOK secret not found.")
-        return
-    payload = json.dumps({"content": message}).encode("utf-8")
-    req = urllib.request.Request(
-        WEBHOOK_URL,
-        data=payload,
-        headers={"Content-Type": "application/json", "User-Agent": "AutoRestart/2.0"},
-        method="POST",
-    )
-    with urllib.request.urlopen(req, timeout=15) as resp:
-        print(f"[DISCORD] Sent HTTP {resp.status}")
 
 
 def ping_server():
@@ -176,22 +156,15 @@ def wake_server(protocol=769):
 
 
 def main():
-    is_manual = os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch"
     info = ping_server()
 
-    # 1. Server did not respond at all -> Turn it ON
+    # 1. Server did not respond -> Turn it ON
     if info is None:
         print("[OFFLINE] Server is off. Sending wake-up signal...")
-        reply = wake_server()
+        wake_server()
         time.sleep(8)
         verify = ping_server()
-        after_status = verify["motd"] if verify else "No response yet"
-        send_discord(
-            f"<@{USER_ID}> **{MC_HOST}** was **OFFLINE**. Sent signal to turn it ON!\n"
-            f"> Wake reply: `{reply}`\n"
-            f"> Status after 8s: `{after_status}`\n"
-            f"Open panel: {PANEL_URL}"
-        )
+        print(f"[AFTER 8s] {verify['motd'] if verify else 'No response yet'}")
         return
 
     motd = info["motd"]
@@ -220,50 +193,29 @@ def main():
         "turn on",
     )
 
-    # 2. Server is already starting or restarting -> Just wait
+    # 2. Server is already starting/restarting -> Wait
     if any(w in motd_lower for w in starting_words):
-        print("[WAIT] Server is already starting/restarting. Waiting until next check...")
-        if is_manual:
-            send_discord(
-                f"<@{USER_ID}> **{MC_HOST}** is already starting/restarting (`{motd}`). Waiting.\n"
-                f"Open panel: {PANEL_URL}"
-            )
+        print("[WAIT] Server is already starting/restarting. Waiting...")
         return
 
-    # 3. Server is sleeping / powered off -> Turn it ON
+    # 3. Server is sleeping/powered off -> Turn it ON
     if any(w in motd_lower for w in offline_words) or max_players == 0:
         print("[SLEEPING] Server is off/sleeping. Turning it ON...")
-        reply = wake_server(info["protocol"])
+        wake_server(info["protocol"])
         time.sleep(8)
         verify = ping_server()
-        after_status = verify["motd"] if verify else "Starting..."
-        send_discord(
-            f"<@{USER_ID}> **{MC_HOST}** went to sleep. Turning it back **ON**!\n"
-            f"> Wake reply: `{reply}`\n"
-            f"> Status after 8s: `{after_status}`\n"
-            f"Open panel: {PANEL_URL}"
-        )
+        print(f"[AFTER 8s] {verify['motd'] if verify else 'Starting...'}")
         return
 
-    # 4. Players are online -> Stand by until everyone leaves
+    # 4. Players online -> Stand by until they leave
     if online > 0:
         print(f"[STANDBY] {online} player(s) online. Waiting until everyone leaves...")
-        if is_manual:
-            send_discord(
-                f"<@{USER_ID}> **{MC_HOST}** has **{online}/{max_players}** player(s) online. Standing by until they leave.\n"
-                f"Open panel: {PANEL_URL}"
-            )
         return
 
     # 5. Server is ON and empty -> Keep watching
     print("[WATCHING] Server is ON (0 players). Standing by...")
-    if is_manual:
-        send_discord(
-            f"<@{USER_ID}> Watch check OK! **{MC_HOST}** is **ONLINE** (0/{max_players} players).\n"
-            f"Open panel: {PANEL_URL}"
-        )
 
 
 if __name__ == "__main__":
     main()
-        
+    
