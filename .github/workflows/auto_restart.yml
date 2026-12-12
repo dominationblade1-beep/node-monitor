@@ -1,9 +1,13 @@
 name: Auto Restart Server
 
 on:
-  schedule:
-    - cron: '*/5 * * * *'
   workflow_dispatch:
+  schedule:
+    - cron: '3-59/5 * * * *'
+
+concurrency:
+  group: auto-restart-server
+  cancel-in-progress: false
 
 jobs:
   restart-check:
@@ -16,7 +20,5 @@ jobs:
           python-version: '3.11'
 
       - name: Check and wake server
-        env:
-          DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
         run: python auto_restart.py
         
