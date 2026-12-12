@@ -10,6 +10,7 @@ MC_HOST = "Steller.mcsh.gg"
 MC_PORT = 25565
 BOT_NAME = "NodeWatcher"
 USER_ID = "1429414056057634988"
+PANEL_URL = "https://www.mcserverhost.com/servers/b9bc3d67-d37e-45d0-b3a7-d2aa5cf27dd0"
 WEBHOOK_URL = os.environ.get("DISCORD_WEBHOOK", "")
 # ============================================
 
@@ -181,7 +182,9 @@ def main():
         print("[STATUS] Server did not respond. Sending wake-up signal...")
         reply = wake_server()
         send_discord(
-            f"<@{USER_ID}> **{MC_HOST}** was offline. Sent restart/wake-up signal!\n> Server reply: `{reply}`"
+            f"<@{USER_ID}> **{MC_HOST}** was offline. Sent restart/wake-up signal!\n"
+            f"> Server reply: `{reply}`\n"
+            f"Open panel: {PANEL_URL}"
         )
         return
 
@@ -205,22 +208,27 @@ def main():
         print("[INFO] Server is already starting or in the queue.")
         if is_manual:
             send_discord(
-                f"<@{USER_ID}> **{MC_HOST}** is already starting up right now (`{motd}`)."
+                f"<@{USER_ID}> **{MC_HOST}** is already starting up right now (`{motd}`).\n"
+                f"Open panel: {PANEL_URL}"
             )
     elif any(w in motd_lower for w in offline_words) or info["max"] == 0:
         print("[INFO] Server is sleeping/offline. Sending wake-up signal...")
         reply = wake_server(info["protocol"])
         send_discord(
-            f"<@{USER_ID}> **{MC_HOST}** went to sleep. Sent restart/wake-up signal!\n> Server reply: `{reply}`"
+            f"<@{USER_ID}> **{MC_HOST}** went to sleep. Sent restart/wake-up signal!\n"
+            f"> Server reply: `{reply}`\n"
+            f"Open panel: {PANEL_URL}"
         )
     else:
         print("[INFO] Server is online and running fine.")
         if is_manual:
             send_discord(
-                f"<@{USER_ID}> Auto-Restart test OK! **{MC_HOST}** is **ONLINE** ({info['online']}/{info['max']} players)."
+                f"<@{USER_ID}> Auto-Restart test OK! **{MC_HOST}** is **ONLINE** "
+                f"({info['online']}/{info['max']} players).\n"
+                f"Open panel: {PANEL_URL}"
             )
 
 
 if __name__ == "__main__":
     main()
-  
+                    
