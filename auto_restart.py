@@ -1,12 +1,14 @@
 import json
 import socket
 import struct
+import subprocess
 import time
 import uuid
 
 # ================= SETTINGS =================
 MC_HOST = "Steller.mcsh.gg"
 MC_PORT = 25565
+PROTOCOL_VERSION = 774  # Minecraft 1.21.11
 BOT_NAME = "NodeWatcher"
 # ============================================
 
@@ -82,13 +84,37 @@ def extract_text(obj):
     return ""
 
 
-def ping_server():
+def resolve_target(host, default_port):
     try:
-        with socket.create_connection((MC_HOST, MC_PORT), timeout=10) as sock:
+        out = subprocess.check_output(
+            ["dig", "+short", "SRV", f"_minecraft._tcp.{host}"],
+            text=True,
+            timeout=5,
+        ).strip()
+        if out:
+            records = []
+            for line in out.splitlines():
+                parts = line.split()
+                if len(parts) == 4:
+                    prio, weight, port, target = parts
+                    records.append((int(prio), int(port), target.rstrip(".")))
+            if records:
+                records.sort(key=lambda x: x[0])
+                _, port, target = records[0]
+                print(f"[SRV] {host} -> {target}:{port}")
+                return target, port
+    except Exception as e:
+        print(f"[SRV SKIP] {e}")
+    return host, default_port
+
+
+def ping_server(target_host, target_port):
+    try:
+        with socket.create_connection((target_host, target_port), timeout=10) as sock:
             handshake = (
-                pack_varint(769)
+                pack_varint(PROTOCOL_VERSION)
                 + pack_string(MC_HOST)
-                + struct.pack(">H", MC_PORT)
+                + struct.pack(">H", target_port)
                 + pack_varint(1)
             )
             sock.sendall(pack_packet(0x00, handshake))
@@ -106,26 +132,28 @@ def ping_server():
 
             players = data.get("players", {})
             version = data.get("version", {})
+            proto = version.get("protocol", PROTOCOL_VERSION)
             return {
                 "motd": extract_text(data.get("description", "")).strip(),
+                "version_name": str(version.get("name", "")).strip(),
                 "online": players.get("online", 0),
                 "max": players.get("max", 0),
-                "protocol": version.get("protocol", 769) or 769,
+                "protocol": proto if isinstance(proto, int) and proto > 0 else PROTOCOL_VERSION,
             }
     except Exception as e:
         print(f"[PING FAILED] {e}")
         return None
 
 
-def wake_server(protocol=769):
+def wake_server(target_host, target_port, protocol=PROTOCOL_VERSION):
     reply = "Wake signal sent"
     try:
-        with socket.create_connection((MC_HOST, MC_PORT), timeout=10) as sock:
-            sock.settimeout(5)
+        with socket.create_connection((target_host, target_port), timeout=10) as sock:
+            sock.settimeout(6)
             handshake = (
                 pack_varint(protocol)
                 + pack_string(MC_HOST)
-                + struct.pack(">H", MC_PORT)
+                + struct.pack(">H", target_port)
                 + pack_varint(2)
             )
             sock.sendall(pack_packet(0x00, handshake))
@@ -147,32 +175,21 @@ def wake_server(protocol=769):
                         reply = extract_text(json.loads(raw)).strip() or reply
                     except Exception:
                         reply = raw.strip() or reply
+                else:
+                    reply = f"Server accepted login handshake (packet 0x{pkt_id:02x})"
             except Exception:
                 pass
     except Exception as e:
         reply = f"Wake attempt error: {e}"
-    print(f"[WAKE REPLY] {reply}")
+    print(f"[WAKE REPLY | proto {protocol}] {reply}")
     return reply
 
 
-def main():
-    info = ping_server()
-
-    # 1. Server did not respond -> Turn it ON
+def classify_status(info):
     if info is None:
-        print("[OFFLINE] Server is off. Sending wake-up signal...")
-        wake_server()
-        time.sleep(8)
-        verify = ping_server()
-        print(f"[AFTER 8s] {verify['motd'] if verify else 'No response yet'}")
-        return
+        return "offline"
 
-    motd = info["motd"]
-    motd_lower = motd.lower()
-    online = info["online"]
-    max_players = info["max"]
-    print(f"[STATUS] Players: {online}/{max_players} | MOTD: {motd}")
-
+    combined = f"{info['motd']} {info['version_name']}".lower()
     starting_words = (
         "starting",
         "restarting",
@@ -181,6 +198,7 @@ def main():
         "waking",
         "loading",
         "saving",
+        "initializing",
     )
     offline_words = (
         "offline",
@@ -191,29 +209,56 @@ def main():
         "join to start",
         "powered off",
         "turn on",
+        "unavailable",
     )
 
-    # 2. Server is already starting/restarting -> Wait
-    if any(w in motd_lower for w in starting_words):
-        print("[WAIT] Server is already starting/restarting. Waiting...")
+    if any(w in combined for w in starting_words):
+        return "starting"
+    if any(w in combined for w in offline_words) or info["max"] == 0:
+        return "sleeping"
+    if info["online"] > 0:
+        return "players_online"
+    return "online_empty"
+
+
+def wake_and_verify(target_host, target_port, initial_proto):
+    # Attempt 1: server-reported protocol (or 774)
+    wake_server(target_host, target_port, initial_proto)
+    time.sleep(10)
+
+    check1 = ping_server(target_host, target_port)
+    state1 = classify_status(check1)
+    print(f"[VERIFY 1] State: {state1} | Info: {check1}")
+
+    if state1 in ("starting", "players_online", "online_empty"):
+        print("[SUCCESS] Server is booting or online.")
         return
 
-    # 3. Server is sleeping/powered off -> Turn it ON
-    if any(w in motd_lower for w in offline_words) or max_players == 0:
-        print("[SLEEPING] Server is off/sleeping. Turning it ON...")
-        wake_server(info["protocol"])
-        time.sleep(8)
-        verify = ping_server()
-        print(f"[AFTER 8s] {verify['motd'] if verify else 'Starting...'}")
-        return
+    # Attempt 2: force Minecraft 1.21.11 protocol (774)
+    print("[RETRY] Still sleeping/offline. Sending second wake signal (proto 774)...")
+    wake_server(target_host, target_port, PROTOCOL_VERSION)
+    time.sleep(10)
 
-    # 4. Players online -> Stand by until they leave
-    if online > 0:
-        print(f"[STANDBY] {online} player(s) online. Waiting until everyone leaves...")
-        return
+    check2 = ping_server(target_host, target_port)
+    state2 = classify_status(check2)
+    print(f"[VERIFY 2] State: {state2} | Info: {check2}")
 
-    # 5. Server is ON and empty -> Keep watching
-    print("[WATCHING] Server is ON (0 players). Standing by...")
+
+def main():
+    target_host, target_port = resolve_target(MC_HOST, MC_PORT)
+    info = ping_server(target_host, target_port)
+    state = classify_status(info)
+    print(f"[STATUS] State: {state} | Info: {info}")
+
+    if state in ("offline", "sleeping"):
+        proto = info["protocol"] if info else PROTOCOL_VERSION
+        wake_and_verify(target_host, target_port, proto)
+    elif state == "starting":
+        print("[WAIT] Server is already starting/restarting.")
+    elif state == "players_online":
+        print(f"[STANDBY] {info['online']}/{info['max']} player(s) online.")
+    else:
+        print(f"[WATCHING] Server is ONLINE (0/{info['max']} players).")
 
 
 if __name__ == "__main__":
