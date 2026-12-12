@@ -2,6 +2,7 @@ import json
 import os
 import socket
 import struct
+import time
 import urllib.request
 import uuid
 
@@ -94,7 +95,7 @@ def send_discord(message):
     req = urllib.request.Request(
         WEBHOOK_URL,
         data=payload,
-        headers={"Content-Type": "application/json", "User-Agent": "AutoRestart/1.0"},
+        headers={"Content-Type": "application/json", "User-Agent": "AutoRestart/2.0"},
         method="POST",
     )
     with urllib.request.urlopen(req, timeout=15) as resp:
@@ -178,21 +179,36 @@ def main():
     is_manual = os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch"
     info = ping_server()
 
+    # 1. Server did not respond at all -> Turn it ON
     if info is None:
-        print("[STATUS] Server did not respond. Sending wake-up signal...")
+        print("[OFFLINE] Server is off. Sending wake-up signal...")
         reply = wake_server()
+        time.sleep(8)
+        verify = ping_server()
+        after_status = verify["motd"] if verify else "No response yet"
         send_discord(
-            f"<@{USER_ID}> **{MC_HOST}** was offline. Sent restart/wake-up signal!\n"
-            f"> Server reply: `{reply}`\n"
+            f"<@{USER_ID}> **{MC_HOST}** was **OFFLINE**. Sent signal to turn it ON!\n"
+            f"> Wake reply: `{reply}`\n"
+            f"> Status after 8s: `{after_status}`\n"
             f"Open panel: {PANEL_URL}"
         )
         return
 
     motd = info["motd"]
     motd_lower = motd.lower()
-    print(f"[STATUS] Players: {info['online']}/{info['max']} | MOTD: {motd}")
+    online = info["online"]
+    max_players = info["max"]
+    print(f"[STATUS] Players: {online}/{max_players} | MOTD: {motd}")
 
-    starting_words = ("starting", "booting", "queue", "waking", "loading")
+    starting_words = (
+        "starting",
+        "restarting",
+        "booting",
+        "queue",
+        "waking",
+        "loading",
+        "saving",
+    )
     offline_words = (
         "offline",
         "sleeping",
@@ -204,31 +220,50 @@ def main():
         "turn on",
     )
 
+    # 2. Server is already starting or restarting -> Just wait
     if any(w in motd_lower for w in starting_words):
-        print("[INFO] Server is already starting or in the queue.")
+        print("[WAIT] Server is already starting/restarting. Waiting until next check...")
         if is_manual:
             send_discord(
-                f"<@{USER_ID}> **{MC_HOST}** is already starting up right now (`{motd}`).\n"
+                f"<@{USER_ID}> **{MC_HOST}** is already starting/restarting (`{motd}`). Waiting.\n"
                 f"Open panel: {PANEL_URL}"
             )
-    elif any(w in motd_lower for w in offline_words) or info["max"] == 0:
-        print("[INFO] Server is sleeping/offline. Sending wake-up signal...")
+        return
+
+    # 3. Server is sleeping / powered off -> Turn it ON
+    if any(w in motd_lower for w in offline_words) or max_players == 0:
+        print("[SLEEPING] Server is off/sleeping. Turning it ON...")
         reply = wake_server(info["protocol"])
+        time.sleep(8)
+        verify = ping_server()
+        after_status = verify["motd"] if verify else "Starting..."
         send_discord(
-            f"<@{USER_ID}> **{MC_HOST}** went to sleep. Sent restart/wake-up signal!\n"
-            f"> Server reply: `{reply}`\n"
+            f"<@{USER_ID}> **{MC_HOST}** went to sleep. Turning it back **ON**!\n"
+            f"> Wake reply: `{reply}`\n"
+            f"> Status after 8s: `{after_status}`\n"
             f"Open panel: {PANEL_URL}"
         )
-    else:
-        print("[INFO] Server is online and running fine.")
+        return
+
+    # 4. Players are online -> Stand by until everyone leaves
+    if online > 0:
+        print(f"[STANDBY] {online} player(s) online. Waiting until everyone leaves...")
         if is_manual:
             send_discord(
-                f"<@{USER_ID}> Auto-Restart test OK! **{MC_HOST}** is **ONLINE** "
-                f"({info['online']}/{info['max']} players).\n"
+                f"<@{USER_ID}> **{MC_HOST}** has **{online}/{max_players}** player(s) online. Standing by until they leave.\n"
                 f"Open panel: {PANEL_URL}"
             )
+        return
+
+    # 5. Server is ON and empty -> Keep watching
+    print("[WATCHING] Server is ON (0 players). Standing by...")
+    if is_manual:
+        send_discord(
+            f"<@{USER_ID}> Watch check OK! **{MC_HOST}** is **ONLINE** (0/{max_players} players).\n"
+            f"Open panel: {PANEL_URL}"
+        )
 
 
 if __name__ == "__main__":
     main()
-                    
+        
