@@ -1,0 +1,7 @@
+{
+  "name": "steller-1min-checker",
+  "version": "1.0.0",
+  "dependencies": {
+    "mineflayer": "^4.39.0"
+  }
+}
