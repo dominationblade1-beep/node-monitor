@@ -1,0 +1,12 @@
+name: Auto Restart 2 (Min 1)
+
+on:
+  schedule:
+    - cron: '1,6,11,16,21,26,31,36,41,46,51,56 * * * *'
+  workflow_dispatch:
+
+jobs:
+  run:
+    uses: ./.github/workflows/runner.yml
+    secrets: inherit
+    
