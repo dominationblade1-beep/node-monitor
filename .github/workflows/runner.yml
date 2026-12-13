@@ -1,0 +1,34 @@
+name: Steller Engine (Shared)
+
+on:
+  workflow_call:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    concurrency:
+      group: steller-keeper-bot
+      cancel-in-progress: false
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install mineflayer
+        run: npm install --no-audit --no-fund
+
+      - name: Check and wake Steller.mcsh.gg
+        env:
+          MC_HOST: Steller.mcsh.gg
+          MC_PORT: 25565
+          MC_VERSION: 1.21.11
+          BOT_USERNAME: StellerKeeper
+          AUTHME_PASSWORD: ${{ secrets.AUTHME_PASSWORD }}
+        run: node wake_check.js
+        
