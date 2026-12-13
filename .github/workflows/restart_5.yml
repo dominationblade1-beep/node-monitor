@@ -1,0 +1,12 @@
+name: Auto Restart 5 (Min 4)
+
+on:
+  schedule:
+    - cron: '4,9,14,19,24,29,34,39,44,49,54,59 * * * *'
+  workflow_dispatch:
+
+jobs:
+  run:
+    uses: ./.github/workflows/runner.yml
+    secrets: inherit
+    
