@@ -1,0 +1,12 @@
+name: Auto Restart 3 (Min 2)
+
+on:
+  schedule:
+    - cron: '2,7,12,17,22,27,32,37,42,47,52,57 * * * *'
+  workflow_dispatch:
+
+jobs:
+  run:
+    uses: ./.github/workflows/runner.yml
+    secrets: inherit
+    
